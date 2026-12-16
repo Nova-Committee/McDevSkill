@@ -68,36 +68,124 @@
 | 私有类名与包路径 | 内部实现类、`a.b.c` 形式包路径 | 泄露结构，且无法被读者核对 |
 | 仓库与 PR/Issue 链接 | `github.com/...`、`pull/`、`issues/` | 外部读者看不到或无权访问 |
 | 第三方模组名 | 特定联动模组、界面框架、模型工具 | 改成能力描述（「某能量 API」「第三方界面框架」）更可迁移 |
-| 固定构建号 | `21.1.234`、`2.2.41` 这类 | 版本会过期，判断条件不会 |
+| 固定版本与构建号 | 游戏、加载器、工具和 SDK 的版本字符串 | 版本会过期，判断条件不会 |
+| 私有环境 | 账户、主机名、内网地址、绝对工作路径 | 只在本机成立，还会暴露环境信息 |
 
-**可以出现**：Minecraft 与加载器自身的公开 API 名（如 `ServerLevel.setRespawnData`、`IMixinConfigPlugin`）、协议与文件格式名、通用术语。这些是知识，不是项目身份。
+可以保留 Minecraft、加载器、工具链和 SDK 的公开 API 名（如 `ServerLevel.setRespawnData`、`IMixinConfigPlugin`）、协议与文件格式名、通用术语。引用公开接口时写清适用条件。
 
 判断方法：换一家公司、换一个模组，这条经验还成立吗？成立就写，只在原项目成立就不写。
 
 ### 提交前跑这个扫描
 
-在仓库根目录执行，四条都应输出 0：
+在仓库根目录用 Bash 和 Python 3 运行下面两段命令。第一段扫描 `skills/` 下所有 Markdown 文件，六组都应为 0。命中时会打印文件、行号与匹配片段，并以非零状态退出。
 
 ```bash
-grep -rnIE "Avaritia|HarvestFestival|RuneForge|SAOMenu|AIBuilder|Mekanism|Pixelmon|LDLib2|Apricity|GeckoLib|Blockbench" skills --include='*.md' | wc -l
-grep -rnIE "github\.com|pull/|issues/|https?://" skills --include='*.md' | wc -l
-grep -rnIE "CreatorDraft|CreatorSurface|CreatorWorkspace|FarmHudController|NpcVisitService|RtsPlacement|RtsGhostMesh|RtsOverheadCamera|BlueprintGeometry|NpcDialoguePortrait" skills --include='*.md' | wc -l
-grep -rnE "\b2[0-9]\.[0-9]+\.[0-9]+|\b1\.(1[0-9]|2[0-9])\.[0-9]+" skills --include='*.md' | wc -l
+python3 -B - <<'PY'
+from pathlib import Path
+import re
+
+rules = {
+    '项目': (r'Avaritia|HarvestFestival|RuneForge|SAOMenu|AIBuilder|Nova[-_ ]?Committee|'
+           r'SkyResources|DurabilityViewer|无尽|中子|洞虚|纳须弥|超立方体|终焉|矩阵'),
+    '模组': (r'(?<![a-z0-9])(?:AE2|Create|Thermal|Jade)(?![a-z0-9])|Mekanism|Pixelmon|'
+           r'LDLib2?|Apricity|GeckoLib|Blockbench|Botania|ProjectE|SlashBlade|Ender[ _-]?IO|'
+           r'Industrial[ _-]?Foregoing|Draconic[ _-]?Evolution|PneumaticCraft|Refined[ _-]?Storage|'
+           r'Curios|KubeJS|CraftTweaker|Rainbow[ _-]?Compound|Applied[ _-]?Energistics'),
+    '链接与工单': r'https?://|github\.com|gitlab\.com|(?:pull|issues?|merge_requests)/|#\d+|(?:PR|Issue)\s*\d+',
+    '私有标识': (r'CreatorDraft|CreatorSurface|CreatorWorkspace|FarmHudController|NpcVisitService|'
+               r'RtsPlacement|RtsGhostMesh|RtsOverheadCamera|BlueprintGeometry|NpcDialoguePortrait|'
+               r'NeutronRing|InfinityRing|LibraryScreen|PersonalLevelData|'
+               r'(?:com|org|net|dev|io|cn|committee)[./][a-z_]\w*[./][a-z_]\w*'),
+    '版本与构建': r'\d+(?:\.\d+){2,}|(?<![\d.])[1-9]\d*\.\d+|(?:build|构建号?)\s*[-#:]?\s*\d+',
+    '私有路径与主机': (r'/(?:srv|home|Users|root|opt|var/lib)/|(?<![a-z])[a-z]:[\\/]|mc-test|win-mini|'
+                   r'dsh[-_](?:evidence|home)|(?<!\d)(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01])|'
+                   r'100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.'),
+}
+files = sorted(Path('skills').rglob('*.md'))
+if not files:
+    raise SystemExit('没有技能文档')
+rows = [(p, i, line) for p in files for i, line in enumerate(p.read_text(encoding='utf-8').splitlines(), 1)]
+failed = False
+for label, pattern in rules.items():
+    rule = re.compile(pattern, re.I)
+    hits = [(p, i, m[0]) for p, i, line in rows for m in rule.finditer(line)]
+    print(label, len(hits))
+    for p, i, match in hits:
+        print(f'  {p}:{i} {match}')
+    failed |= bool(hits)
+raise SystemExit(int(failed))
+PY
 ```
 
-前三条是已知的具体名字，第四条挡构建号。新增了需要屏蔽的专名时，把它加进对应模式的末尾，不要删掉已有条目。
+扫描只覆盖已知名称和常见写法。你还要通读新增内容，检查未列出的私有标识、账号和路径。数字和包名模式也可能命中普通小数或公开接口，遇到误报先核实含义。新增屏蔽词时保留原来的匹配范围。
 
 ### 结构自查
 
-```bash
-# 每个技能名与目录名一致，且 frontmatter 有 name 与 description
-for d in skills/*/; do n=$(basename "$d"); head -5 "$d/SKILL.md" | grep -q "^name: $n$" || echo "name 不符: $n"; head -5 "$d/SKILL.md" | grep -q "^description: " || echo "缺 description: $n"; done
+第二段按仓库的一行式 `name`、`description` 检查头部。逐个打印描述字数、经验文件数与条目数，再核对路由表。每条经验按模板顺序写五个非空字段。入口没有经验文件，服务端保留两份，其余技能各一份。技能目录不放 `package.json` 或 `node_modules`。
 
-# SKILL.md 里引用的 lessons 路径都存在
-for f in skills/*/SKILL.md; do d=$(dirname "$f"); grep -o 'references/lessons/[a-z0-9.-]*\.md' "$f" | while read -r l; do [ -f "$d/$l" ] || echo "断链: $f -> $l"; done; done
+```bash
+python3 -B - <<'PY'
+from pathlib import Path
+import re
+
+root = Path('skills')
+entry = 'mc-discipline'
+labels = ['适用条件', '观察到的现象', '判断依据', '做法', '反例/坑']
+dirs = sorted(p for p in root.iterdir() if p.is_dir())
+
+def check(ok, where):
+    if not ok:
+        raise SystemExit(f'检查失败 {where}')
+
+def text(path):
+    return path.read_text(encoding='utf-8')
+
+for p in root.rglob('*'):
+    check(p.name not in {'package.json', 'node_modules'}, p)
+for p in root.rglob('*.md'):
+    for link in re.findall(r'\]\(([^)]+)\)', text(p)):
+        target = link.split('#')[0].strip('<>')
+        if target:
+            check((p.parent / target).is_file(), f'{p} -> {link}')
+
+files = entries = 0
+for d in dirs:
+    name = d.name
+    check(re.fullmatch(r'[a-z0-9]+(-[a-z0-9]+)*', name), name)
+    doc = text(d / 'SKILL.md')
+    fm = re.match(r'\A---\n(.*?)\n---\n', doc, re.S)
+    check(fm, f'{name} frontmatter')
+    keys = re.findall(r'^(name|description):[ \t]*(.*)$', fm[1], re.M)
+    values = dict(keys)
+    desc = values.get('description', '').strip()
+    check(len(keys) == 2 and values.get('name') == name, f'{name} name')
+    check(1 <= len(desc) <= 100, f'{name} description {len(desc)}')
+    lessons = sorted(d.glob('references/lessons/**/*.md'))
+    expected = {entry: 0, 'mc-server-state': 2}.get(name, 1)
+    links = re.findall(r'\]\((references/lessons/[^)]+\.md)\)', doc)
+    check(len(lessons) == expected and sorted(d / x for x in links) == lessons, f'{name} lessons')
+    count = 0
+    for path in lessons:
+        sections = re.split(r'^## +', text(path), flags=re.M)[1:]
+        check(sections, path)
+        for section in sections:
+            title, _, body = section.partition('\n')
+            fields = re.findall(r'^- \*\*([^*]+)\*\*[ \t]+\S.*$', body, re.M)
+            check(title.strip() and fields == labels, f'{path} {title}')
+        count += len(sections)
+    files += len(lessons)
+    entries += count
+    print(name, 'description', len(desc), '经验文件', len(lessons), '条目', count)
+
+router = text(root / entry / 'SKILL.md')
+routes = re.findall(r'^\|[^|]+\|\s*`([^`]+)`[^|]*\|$', router, re.M)
+check(sorted(routes) == [d.name for d in dirs if d.name != entry], '路由缺失、重复或多余')
+print('技能', len(dirs), '路由', len(routes), '经验文件', files, '五段条目', entries)
+print('文件断链 0，技能内 package.json 和 node_modules 0')
+PY
 ```
 
-两条都应无输出。
+还要用实际加载器确认技能能列出、正文能读回、经验文件能从该技能目录打开。文件检查仅核对行内链接的目标文件，改动页内锚点时另查目标标题。
 
 ## 提交与审核
 
